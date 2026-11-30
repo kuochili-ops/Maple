@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>四季楓樹輪迴 - 樹冠枝梢骨架與換季環繞運鏡</title>
   <style>
     * {
@@ -935,6 +935,12 @@
     canopyLeafGeo.computeVertexNormals();
 
     const canopyEmissive = new THREE.Color(0x521610);
+    const emissiveTargets = {
+      spring: new THREE.Color(0x1b3d18),
+      summer: new THREE.Color(0x143314),
+      autumn: new THREE.Color(0x521610),
+      winter: new THREE.Color(0x3a1814)
+    };
     const canopyMat = new THREE.MeshStandardMaterial({
       map: mapleTexture,
       alphaTest: 0.34,
@@ -947,6 +953,15 @@
 
     const canopyInstanced = new THREE.InstancedMesh(canopyLeafGeo, canopyMat, TOTAL_CANOPY_NODES);
     canopyInstanced.frustumCulled = false;
+    canopyInstanced.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TOTAL_CANOPY_NODES * 3), 3);
+    const canopyInstColorArr = canopyInstanced.instanceColor.array;
+    const canopyInstMatrixArr = canopyInstanced.instanceMatrix.array;
+    // 優化：葉色快取，只在季節色階變動時重算
+    const cachedMeshCols = new Float32Array(TOTAL_CANOPY_NODES * 3);
+    const cachedDotCols = new Float32Array(TOTAL_CANOPY_NODES * 3);
+    let cachedColorStage = -999;
+    let cachedCoreStage = -999;
+    let currentColorStage = 3.0;
     treeGroup.add(canopyInstanced);
 
     const pointsGeo = new THREE.BufferGeometry();
@@ -1213,6 +1228,7 @@
         cycleBtnText.textContent = '每分鐘四季輪迴';
 
         seasonBtns.forEach(b => b.classList.toggle('active', b.dataset.season === s));
+        lastActiveBtnKey = s;
 
         const targetVal = seasonTargets[s];
         const forwardDist = (targetVal - cyclePos + 4.0) % 4.0;
@@ -1239,6 +1255,7 @@
       cycleBtnText.textContent = autoCycle60s ? '輪迴中（60秒一週期）' : '每分鐘四季輪迴';
     });
 
+    let lastActiveBtnKey = 'autumn';
     function updateSeasonUI(pos) {
       let currentKey = 'autumn';
       let badgeText = '設定・秋';
@@ -1275,9 +1292,12 @@
 
       if (autoCycle60s || (pendingTargetPos === null && !isFastTransitioning)) {
         selectedSeasonKey = currentKey;
-        seasonBtns.forEach(b => {
-          b.classList.toggle('active', b.dataset.season === currentKey);
-        });
+        if (lastActiveBtnKey !== currentKey) {
+          lastActiveBtnKey = currentKey;
+          seasonBtns.forEach(b => {
+            b.classList.toggle('active', b.dataset.season === currentKey);
+          });
+        }
       }
     }
 
@@ -1290,8 +1310,20 @@
     let lastSpawnTime = 0;
     let hintHidden = false;
 
+    setTimeout(() => {
+      if (!hintHidden) {
+        const hintEl = document.getElementById('hint');
+        if (hintEl) hintEl.style.opacity = '0';
+        hintHidden = true;
+      }
+    }, 7000);
+
     let idleElapsed = 0;
     let nextAutoGustDelay = 10 + Math.random() * 10;
+
+    const leafTmpCol = new THREE.Color();
+    const leafTmpDot = new THREE.Color();
+    let leafColorDirty = false;
 
     function releaseCanopyLeaves(originX, originZ, count, spread = 7.8) {
       let released = 0;
@@ -1305,6 +1337,9 @@
             originZ + (Math.random() - 0.5) * spread * 0.9
           );
           leaves[i].vel.set((Math.random() - 0.25) * 2.5, -0.15, (Math.random() - 0.5) * 2.1);
+          evaluateLeafColor(i % 5, 0.9 + Math.random() * 0.2, 1.0, (Math.random() - 0.5) * 0.25, currentColorStage, leafTmpCol, leafTmpDot);
+          fallingInstanced.setColorAt(i, leafTmpCol);
+          leafColorDirty = true;
           released++;
         }
       }
@@ -1352,23 +1387,32 @@
       triggerWindGustAt(targetPoint, strength, 34, currentCanShed);
     }
 
+    // 優化：單指輕觸才起風；拖曳超過 12px 視為運鏡，雙指縮放不起風
+    const activePointers = new Set();
+    let downX = 0, downY = 0, isDragOrbit = false;
+
     renderer.domElement.addEventListener('pointerdown', (e) => {
+      activePointers.add(e.pointerId);
       isPointerDown = true;
+      if (activePointers.size > 1) { isDragOrbit = true; return; }
+      downX = e.clientX; downY = e.clientY;
+      isDragOrbit = false;
       lastSpawnTime = performance.now();
       spawnTouchGust(e.clientX, e.clientY, 1.2);
     }, { passive: true });
 
     renderer.domElement.addEventListener('pointermove', (e) => {
-      if (!isPointerDown) return;
-      const now = performance.now();
-      if (now - lastSpawnTime > 80) {
-        lastSpawnTime = now;
-        spawnTouchGust(e.clientX, e.clientY, 0.82);
-      }
+      if (!isPointerDown || activePointers.size > 1) return;
+      if (!isDragOrbit && Math.hypot(e.clientX - downX, e.clientY - downY) > 12) isDragOrbit = true;
+      if (isDragOrbit) idleElapsed = 0;
     }, { passive: true });
 
-    window.addEventListener('pointerup', () => { isPointerDown = false; });
-    window.addEventListener('pointercancel', () => { isPointerDown = false; });
+    const endPointer = (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) isPointerDown = false;
+    };
+    window.addEventListener('pointerup', endPointer);
+    window.addEventListener('pointercancel', endPointer);
 
     function getAmbientWind(t) {
       const w1 = Math.sin(t * 0.48);
@@ -1507,6 +1551,8 @@
     const treeCenter = new THREE.Vector3(0.0, 6.2, 0.0);
     const tmpDotColor = new THREE.Color();
     let shedAccumulator = 0;
+    let fpsFrames = 0, fpsTime = 0, lastFrameElapsed = 0;
+    let currentPixelRatio = Math.min(window.devicePixelRatio, 1.75);
 
     function animate() {
       requestAnimationFrame(animate);
@@ -1555,23 +1601,24 @@
       updateSeasonUI(cyclePos);
       const seasonState = computeSeasonState(cyclePos);
       currentCanShed = seasonState.canShed;
+      currentColorStage = seasonState.colorStage;
 
       if (cyclePos < 1.0) {
         grassMat.color.lerp(groundSpringCol, dt * 3.2);
         bgColor.lerp(skySpringCol, dt * 3.2);
-        canopyEmissive.lerp(new THREE.Color(0x1b3d18), dt * 3.2);
+        canopyMat.emissive.lerp(emissiveTargets.spring, dt * 3.2);
       } else if (cyclePos < 2.0) {
         grassMat.color.lerp(groundSummerCol, dt * 3.2);
         bgColor.lerp(skySummerCol, dt * 3.2);
-        canopyEmissive.lerp(new THREE.Color(0x143314), dt * 3.2);
+        canopyMat.emissive.lerp(emissiveTargets.summer, dt * 3.2);
       } else if (cyclePos < 3.0) {
         grassMat.color.lerp(groundAutumnCol, dt * 3.2);
         bgColor.lerp(skyAutumnCol, dt * 3.2);
-        canopyEmissive.lerp(new THREE.Color(0x521610), dt * 3.2);
+        canopyMat.emissive.lerp(emissiveTargets.autumn, dt * 3.2);
       } else {
         grassMat.color.lerp(groundWinterCol, dt * 3.2);
         bgColor.lerp(skyWinterCol, dt * 3.2);
-        canopyEmissive.lerp(new THREE.Color(0x3a1814), dt * 3.2);
+        canopyMat.emissive.lerp(emissiveTargets.winter, dt * 3.2);
       }
       scene.fog.color.copy(bgColor);
 
@@ -1635,16 +1682,21 @@
         coreGeo.setDrawRange(0, activeCoreCount);
         corePointsMat.size = 0.16 + g * 0.21;
 
-        for (let i = 0; i < activeCoreCount; i++) {
-          const m = coreMeta[i];
-          evaluateLeafColor(m.palIdx, 1.0, m.shade, 0.0, seasonState.colorStage, tmpColor, tmpDotColor);
-          coreColors[i * 3] = tmpDotColor.r;
-          coreColors[i * 3 + 1] = tmpDotColor.g;
-          coreColors[i * 3 + 2] = tmpDotColor.b;
+        if (Math.abs(seasonState.colorStage - cachedCoreStage) > 0.002) {
+          cachedCoreStage = seasonState.colorStage;
+          for (let i = 0; i < CORE_DOT_COUNT; i++) {
+            const m = coreMeta[i];
+            evaluateLeafColor(m.palIdx, 1.0, m.shade, 0.0, seasonState.colorStage, tmpColor, tmpDotColor);
+            coreColors[i * 3] = tmpDotColor.r;
+            coreColors[i * 3 + 1] = tmpDotColor.g;
+            coreColors[i * 3 + 2] = tmpDotColor.b;
+          }
+          coreGeo.attributes.color.needsUpdate = true;
         }
-        coreGeo.attributes.color.needsUpdate = true;
       }
 
+      canopyShadowProxy.visible = g > 0.005;
+      if (canopyShadowProxy.visible) {
       for (let i = 0; i < SHADOW_PROXY_COUNT; i++) {
         const s = shadowProxyData[i];
         const sway = Math.sin(elapsed * 2.2 + s.phase + s.bx * 0.55) * 0.095 * totalCanopyWind * s.weight;
@@ -1655,10 +1707,21 @@
         canopyShadowProxy.setMatrixAt(i, shadowDummy.matrix);
       }
       canopyShadowProxy.instanceMatrix.needsUpdate = true;
+      }
 
       let meshWriteIdx = 0;
       let pointWriteIdx = 0;
       const isSheddingPhase = cyclePos >= 2.35;
+
+      if (g > 0.005 && Math.abs(seasonState.colorStage - cachedColorStage) > 0.002) {
+        cachedColorStage = seasonState.colorStage;
+        for (let i = 0; i < TOTAL_CANOPY_NODES; i++) {
+          const c = canopyData[i];
+          evaluateLeafColor(c.palIdx, c.topLight, c.dotShade, c.colorShiftBias, seasonState.colorStage, tmpColor, tmpDotColor);
+          cachedMeshCols[i * 3] = tmpColor.r; cachedMeshCols[i * 3 + 1] = tmpColor.g; cachedMeshCols[i * 3 + 2] = tmpColor.b;
+          cachedDotCols[i * 3] = tmpDotColor.r; cachedDotCols[i * 3 + 1] = tmpDotColor.g; cachedDotCols[i * 3 + 2] = tmpDotColor.b;
+        }
+      }
 
       if (g > 0.005) {
         for (let i = 0; i < TOTAL_CANOPY_NODES; i++) {
@@ -1679,16 +1742,6 @@
           const wx = c.bx + sway + flutter;
           const wy = c.by + Math.abs(sway) * 0.22;
           const wz = c.bz + sway * 0.45;
-
-          evaluateLeafColor(
-            c.palIdx,
-            c.topLight,
-            c.dotShade,
-            c.colorShiftBias,
-            seasonState.colorStage,
-            tmpColor,
-            tmpDotColor
-          );
 
           const dx = wx - camX;
           const dy = wy - camY;
@@ -1711,29 +1764,37 @@
             );
             dummy.scale.setScalar(cameraDynamicScale);
             dummy.updateMatrix();
-            canopyInstanced.setMatrixAt(meshWriteIdx, dummy.matrix);
-            canopyInstanced.setColorAt(meshWriteIdx, tmpColor);
+            dummy.matrix.toArray(canopyInstMatrixArr, meshWriteIdx * 16);
+            canopyInstColorArr[meshWriteIdx * 3] = cachedMeshCols[i * 3];
+            canopyInstColorArr[meshWriteIdx * 3 + 1] = cachedMeshCols[i * 3 + 1];
+            canopyInstColorArr[meshWriteIdx * 3 + 2] = cachedMeshCols[i * 3 + 2];
             meshWriteIdx++;
           } else {
             pointsPositions[pointWriteIdx * 3] = wx;
             pointsPositions[pointWriteIdx * 3 + 1] = wy;
             pointsPositions[pointWriteIdx * 3 + 2] = wz;
 
-            pointsColors[pointWriteIdx * 3] = tmpDotColor.r;
-            pointsColors[pointWriteIdx * 3 + 1] = tmpDotColor.g;
-            pointsColors[pointWriteIdx * 3 + 2] = tmpDotColor.b;
+            pointsColors[pointWriteIdx * 3] = cachedDotCols[i * 3];
+            pointsColors[pointWriteIdx * 3 + 1] = cachedDotCols[i * 3 + 1];
+            pointsColors[pointWriteIdx * 3 + 2] = cachedDotCols[i * 3 + 2];
             pointWriteIdx++;
           }
         }
       }
 
       canopyInstanced.count = meshWriteIdx;
-      canopyInstanced.instanceMatrix.needsUpdate = true;
-      if (canopyInstanced.instanceColor) canopyInstanced.instanceColor.needsUpdate = true;
+      if (meshWriteIdx > 0) {
+        const im = canopyInstanced.instanceMatrix, ic = canopyInstanced.instanceColor;
+        im.clearUpdateRanges(); im.addUpdateRange(0, meshWriteIdx * 16); im.needsUpdate = true;
+        ic.clearUpdateRanges(); ic.addUpdateRange(0, meshWriteIdx * 3); ic.needsUpdate = true;
+      }
 
       pointsGeo.setDrawRange(0, pointWriteIdx);
-      pointsGeo.attributes.position.needsUpdate = true;
-      pointsGeo.attributes.color.needsUpdate = true;
+      if (pointWriteIdx > 0) {
+        const pa = pointsGeo.attributes.position, ca = pointsGeo.attributes.color;
+        pa.clearUpdateRanges(); pa.addUpdateRange(0, pointWriteIdx * 3); pa.needsUpdate = true;
+        ca.clearUpdateRanges(); ca.addUpdateRange(0, pointWriteIdx * 3); ca.needsUpdate = true;
+      }
 
       const activeGroundCap = Math.floor(LEAF_COUNT * seasonState.groundLeafPresence);
 
@@ -1835,6 +1896,23 @@
         fallingInstanced.setMatrixAt(i, dummy.matrix);
       }
       fallingInstanced.instanceMatrix.needsUpdate = true;
+      if (leafColorDirty) {
+        fallingInstanced.instanceColor.needsUpdate = true;
+        leafColorDirty = false;
+      }
+
+      // 優化：自動畫質調整（平均低於 40fps 時降低解析度）
+      fpsFrames++;
+      fpsTime += clock.elapsedTime - lastFrameElapsed;
+      lastFrameElapsed = clock.elapsedTime;
+      if (fpsTime >= 2.0) {
+        const fps = fpsFrames / fpsTime;
+        fpsFrames = 0; fpsTime = 0;
+        if (fps < 40 && currentPixelRatio > 0.85) {
+          currentPixelRatio = Math.max(0.85, currentPixelRatio - 0.25);
+          renderer.setPixelRatio(currentPixelRatio);
+        }
+      }
 
       renderer.render(scene, camera);
     }
@@ -1844,6 +1922,7 @@
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(currentPixelRatio, window.devicePixelRatio));
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
   </script>
