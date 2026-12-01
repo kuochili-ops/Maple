@@ -18,7 +18,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #d6cfc9;
+      background: #c9b5a3;
       touch-action: none;
       font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", "PingFang TC", "Microsoft JhengHei", sans-serif;
     }
@@ -33,15 +33,16 @@
       pointer-events: none;
       color: #ffffff;
       font-family: "Helvetica Neue", "Arial", "Hiragino Kaku Gothic ProN", sans-serif;
-      font-size: 30px;
+      font-size: clamp(28px, 2.4vw, 56px);
       font-weight: 700;
       line-height: 1;
       letter-spacing: 0.5px;
       font-variant-numeric: tabular-nums;
+      -webkit-text-stroke: 0.06em rgba(0, 0, 0, 0.85);
+      paint-order: stroke fill;
       text-shadow:
-        0 0 2px rgba(0, 0, 0, 0.75),
-        1px 1px 0 rgba(0, 0, 0, 0.55),
-        0 2px 6px rgba(0, 0, 0, 0.35);
+        0 0 3px rgba(0, 0, 0, 0.9),
+        0 0.05em 0.18em rgba(0, 0, 0, 0.6);
     }
 
     /* 右上角：預設收合的季節設定界面 */
@@ -281,9 +282,9 @@
 
     // 1. 場景與可隨季節微調的天空背景
     const scene = new THREE.Scene();
-    const bgColor = new THREE.Color(0xd6cfc9);
+    const bgColor = new THREE.Color(0xc9b5a3);
     scene.background = bgColor;
-    scene.fog = new THREE.FogExp2(0xd6cfc9, 0.014);
+    scene.fog = new THREE.FogExp2(0xc9b5a3, 0.014);
 
     const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 130);
     camera.position.set(0.0, 4.1, 18.0);
@@ -1367,10 +1368,10 @@
     const groundAutumnCol = new THREE.Color(0xe6aa88);
     const groundWinterCol = new THREE.Color(0xb8afa6);
 
-    const skySpringCol = new THREE.Color(0xd9e0d7);
-    const skySummerCol = new THREE.Color(0xd2dde0);
-    const skyAutumnCol = new THREE.Color(0xd6cfc9);
-    const skyWinterCol = new THREE.Color(0xcfd4d9);
+    const skySpringCol = new THREE.Color(0xb3cdd6);
+    const skySummerCol = new THREE.Color(0x9fc2da);
+    const skyAutumnCol = new THREE.Color(0xc9b5a3);
+    const skyWinterCol = new THREE.Color(0xaab5c1);
 
     function computeSeasonState(pos) {
       let growth = 1.0;
