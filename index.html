@@ -580,6 +580,46 @@
     brickPath.receiveShadow = true;
     scene.add(brickPath);
 
+    // 5B. 人行道對側長椅（面向楓樹）
+    function createBench() {
+      const bench = new THREE.Group();
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.78 });
+      const ironMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.45, metalness: 0.6 });
+      const L = 1.9;
+
+      const addBox = (w, h, d, mat, x, y, z, rx = 0) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y, z);
+        m.rotation.x = rx;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        bench.add(m);
+        return m;
+      };
+
+      // 座板：四條木條（-z 為正面，朝向楓樹）
+      for (let i = 0; i < 4; i++) {
+        addBox(L, 0.04, 0.095, woodMat, 0, 0.46, -0.17 + i * 0.115);
+      }
+      // 椅背：三條微後傾木條
+      for (let i = 0; i < 3; i++) {
+        addBox(L, 0.09, 0.035, woodMat, 0, 0.62 + i * 0.13, 0.27 + i * 0.03, 0.18);
+      }
+      // 兩側鑄鐵椅腳＋扶手
+      [-L / 2 + 0.12, L / 2 - 0.12].forEach((x) => {
+        addBox(0.05, 0.46, 0.05, ironMat, x, 0.23, -0.2);
+        addBox(0.05, 0.98, 0.05, ironMat, x, 0.49, 0.28, 0.18);
+        addBox(0.05, 0.04, 0.5, ironMat, x, 0.42, 0.04);
+        addBox(0.06, 0.04, 0.48, ironMat, x, 0.68, 0.0);
+        addBox(0.05, 0.24, 0.05, ironMat, x, 0.56, -0.2);
+      });
+      return bench;
+    }
+
+    const bench = createBench();
+    bench.position.set(-4.2, 0, 17.05);
+    scene.add(bench);
+
     // 卵圓塔形輪廓半徑函式
     function getOvoidProfileRadius(hNorm) {
       if (hNorm < 0.26) {
